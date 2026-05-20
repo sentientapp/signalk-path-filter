@@ -13,19 +13,13 @@
  * limitations under the License.
  */
 
+import { compile } from './match'
+
 export default function (app: any) {
   const error = app.error
   const debug = app.debug
   let onStop: any = []
   let paths: any
-
-  function filterPath (sourecPath: any, ps: any) {
-    if (ps.wildcard) {
-      return sourecPath.startsWith(ps.path)
-    } else {
-      return sourecPath == ps.path
-    }
-  }
 
   function deltaInputHandler (delta: any, next: any) {
     if (delta.updates && delta.context == app.selfContext) {
@@ -36,7 +30,7 @@ export default function (app: any) {
             let matched = false
             paths.forEach((ps: any) => {
               if (
-                filterPath(pathValue.path, ps) &&
+                ps.re.test(pathValue.path) &&
                 (!ps.source || (update.$source && ps.source == update.$source))
               ) {
                 matched = true
@@ -56,7 +50,13 @@ export default function (app: any) {
   const plugin: Plugin = {
     start: function (props: any) {
       if (props.paths && props.paths.length > 0) {
+        // Drop entries whose path was never set (the old == and startsWith
+        // checks were inert on undefined). An explicit empty-string path
+        // is kept: with wildcard:true the old startsWith('') matched every
+        // path, which is the only way to filter all values from a source.
         paths = props.paths
+          .filter((ps: any) => ps.path != null)
+          .map((ps: any) => ({ ...ps, re: compile(ps) }))
         app.registerDeltaInputHandler(deltaInputHandler)
       }
     },
@@ -80,13 +80,15 @@ export default function (app: any) {
             properties: {
               path: {
                 type: 'string',
-                title: 'Path'
+                title: 'Path',
+                description:
+                  'Path to filter. Supports glob wildcards: `*` matches a single segment, `**` matches one or more segments (e.g. electrical.switches.bank.*.*.order, **.order).'
               },
               wildcard: {
                 type: 'boolean',
                 title: 'Wildcard',
                 description:
-                  'Filter all paths that start with the entered path',
+                  'Filter all paths that start with the entered path. Ignored when the path contains * or **.',
                 default: false
               },
               source: {
